@@ -1,0 +1,97 @@
+image: atlassian/default-image:4
+
+definitions:
+  services:
+    docker:
+      memory: 3072
+
+pipelines:
+  default:
+    - step:
+        name: Build and Test ROS2 Package
+        services:
+          - docker
+        caches:
+          - docker
+        script:
+          # Build your custom Docker image
+          - docker build -t ros2-power-model .
+          
+          # Create and run container with your source mounted
+          - docker run --name test-container -d 
+            -v $(pwd)/src:/home/power_model/src 
+            ros2-power-model tail -f /dev/null
+            
+          # Set up ROS2 environment and build
+          - docker exec test-container bash -c "
+            source /opt/ros/humble/setup.bash &&
+            cd /home/power_model &&
+            rosdep update &&
+            rosdep install --from-paths src --ignore-src -r -y &&
+            colcon build --packages-select-regex '.*' --parallel-workers 2 &&
+            source install/setup.bash &&
+            colcon test --packages-select-regex '.*' --parallel-workers 1 &&
+            colcon test-result --verbose
+            "
+            
+        after-script:
+          # Cleanup
+          - docker stop test-container || true
+          - docker rm test-container || true
+
+  branches:
+    main:
+      - step:
+          name: Build and Test (Main Branch)
+          services:
+            - docker
+          caches:
+            - docker
+          script:
+            - docker build -t ros2-power-model:latest .
+            - docker run --name main-test -d 
+              -v $(pwd)/src:/home/power_model/src 
+              ros2-power-model:latest tail -f /dev/null
+              
+            - docker exec main-test bash -c "
+              source /opt/ros/humble/setup.bash &&
+              cd /home/power_model &&
+              rosdep update &&
+              rosdep install --from-paths src --ignore-src -r -y &&
+              colcon build --packages-select-regex '.*' --parallel-workers 2 &&
+              source install/setup.bash &&
+              colcon test --packages-select-regex '.*' --parallel-workers 1 &&
+              colcon test-result --verbose
+              "
+              
+          after-script:
+            - docker stop main-test || true
+            - docker rm main-test || true
+
+    develop:
+      - step:
+          name: Build and Test (Develop Branch)
+          services:
+            - docker
+          caches:
+            - docker
+          script:
+            - docker build -t ros2-power-model:develop .
+            - docker run --name dev-test -d 
+              -v $(pwd)/src:/home/power_model/src 
+              ros2-power-model:develop tail -f /dev/null
+              
+            - docker exec dev-test bash -c "
+              source /opt/ros/humble/setup.bash &&
+              cd /home/power_model &&
+              rosdep update &&
+              rosdep install --from-paths src --ignore-src -r -y &&
+              colcon build --parallel-workers 2 &&
+              source install/setup.bash &&
+              colcon test --parallel-workers 1 &&
+              colcon test-result --verbose
+              "
+              
+          after-script:
+            - docker stop dev-test || true
+            - docker rm dev-test || true
